@@ -1,6 +1,8 @@
 export type AccessMode = 'read-only' | 'workspace' | 'full';
 export type CodexSandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access';
-export type ClaudePermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan';
+// 'auto' = Claude Code's classifier-reviewed mode: no directory fence, each
+// action is judged and risky ones are denied (works headless, no prompts).
+export type ClaudePermissionMode = 'default' | 'acceptEdits' | 'auto' | 'bypassPermissions' | 'plan';
 
 export interface PermissionConfig {
   defaultAccess: AccessMode;
@@ -34,6 +36,7 @@ const CLAUDE_PERMISSION_ACCESS: Record<ClaudePermissionMode, AccessMode> = {
   plan: 'read-only',
   default: 'workspace',
   acceptEdits: 'workspace',
+  auto: 'full',
   bypassPermissions: 'full',
 };
 
@@ -279,6 +282,7 @@ function isClaudePermissionMode(value: unknown): value is ClaudePermissionMode {
   return (
     value === 'default' ||
     value === 'acceptEdits' ||
+    value === 'auto' ||
     value === 'bypassPermissions' ||
     value === 'plan'
   );

@@ -459,6 +459,25 @@ describe('profile schema', () => {
     expect(accessToClaudePermissionMode('full', cfg.permissions)).toBe('default');
   });
 
+  it('accepts Claude auto mode as a full-access override and falls back when access is lower', () => {
+    const cfg = normalizeProfileConfig({
+      schemaVersion: 2,
+      agentKind: 'claude',
+      accounts: { app },
+      permissions: {
+        defaultAccess: 'full',
+        maxAccess: 'full',
+        claude: {
+          permissionMode: 'auto',
+        },
+      },
+    });
+
+    expect(cfg.permissions.claude?.permissionMode).toBe('auto');
+    expect(accessToClaudePermissionMode('full', cfg.permissions)).toBe('auto');
+    expect(accessToClaudePermissionMode('workspace', cfg.permissions)).toBe('acceptEdits');
+  });
+
   it('clamps access by both profile and capability maximums', () => {
     expect(clampAccess('full', 'workspace', 'full')).toBe('workspace');
     expect(clampAccess('workspace', 'full', 'read-only')).toBe('read-only');
