@@ -80,6 +80,40 @@ describe('bot identity injection into the agent adapter', () => {
   });
 });
 
+describe('bot-to-bot relay cap', () => {
+  it('stops answering bots after 3 bot messages, announces once, and resets on a human message', async () => {
+    const h = await createHarness();
+    const sent: Array<{ chatId: string; content: unknown; options: unknown }> = [];
+    h.channel.send = async (chatId, content, options) => {
+      sent.push({ chatId, content, options });
+    };
+    await startTestBridge(h);
+
+    const fromBot = (id: string) =>
+      message({ messageId: id, senderId: 'ou_peer', senderName: 'PeerBot', content: '@Bridge 接力', rawSenderType: 'app' });
+
+    for (const id of ['om_b1', 'om_b2', 'om_b3']) {
+      await h.channel.handlers.message?.(fromBot(id));
+      await waitFor(() => h.agent.runOptions.length >= Number(id.slice(-1)));
+    }
+    await h.channel.handlers.message?.(fromBot('om_b4'));
+    await h.channel.handlers.message?.(fromBot('om_b5'));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+
+    expect(h.agent.runOptions.length).toBe(3);
+    const notices = sent.filter((s) => JSON.stringify(s.content).includes('来回 3 轮'));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.options).toMatchObject({ replyTo: 'om_b4' });
+
+    await h.channel.handlers.message?.(
+      message({ messageId: 'om_h1', content: '@Bridge 继续', rawSenderType: 'user' }),
+    );
+    await waitFor(() => h.agent.runOptions.length === 4);
+    await h.channel.handlers.message?.(fromBot('om_b6'));
+    await waitFor(() => h.agent.runOptions.length === 5);
+  });
+});
+
 describe('sender identity in bridge_context', () => {
   it('marks a bot sender via raw sender_type and injects botOpenId and mentions', async () => {
     const h = await createHarness();

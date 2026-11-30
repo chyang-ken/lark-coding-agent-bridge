@@ -30,6 +30,7 @@ import {
   type RunState,
 } from '../card/run-state';
 import { renderText } from '../card/text-renderer';
+import { BotRelayGuard, botRelayStopText } from './bot-relay-guard';
 import { tryHandleCommand, type Controls } from '../commands';
 import type { AppConfig } from '../config/schema';
 import {
@@ -329,6 +330,9 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
     });
   });
 
+  // One relay budget per bridge process (= per bot); see bot-relay-guard.ts.
+  const botRelayGuard = new BotRelayGuard();
+
   // Counter for stdout reconnect escalation; reset on `reconnected`.
   let consecutiveReconnects = 0;
 
@@ -349,6 +353,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
           logThreadModeOverride,
           executor,
           pool,
+          botRelayGuard,
         }),
       ).catch((err) => log.fail('intake', err));
     },
@@ -627,6 +632,7 @@ interface IntakeDeps {
   logThreadModeOverride: LogThreadModeOverride;
   executor: RunExecutor;
   pool: ProcessPool;
+  botRelayGuard: BotRelayGuard;
 }
 
 type LogThreadModeOverride = (input: {
@@ -688,6 +694,7 @@ async function intakeMessage(deps: IntakeDeps): Promise<void> {
     logThreadModeOverride,
     executor,
     pool,
+    botRelayGuard,
   } = deps;
   const preview = msg.content.length > 80 ? `${msg.content.slice(0, 80)}…` : msg.content;
   // Resolve scope (and underlying chat mode) once at intake — every
@@ -785,6 +792,12 @@ async function intakeMessage(deps: IntakeDeps): Promise<void> {
     resources: msg.resources.length,
   });
 
+  // Any human message in a group resets the bot-to-bot relay budget, even one
+  // this bridge will not answer (no @, not allowed) — a person is watching.
+  if (msg.chatType !== 'p2p' && senderTypeOf(emsg) === 'user') {
+    botRelayGuard.noteHuman(msg.chatId);
+  }
+
   const accessDecision =
     msg.chatType === 'p2p'
       ? canUseDm(controls.profileConfig, controls, msg.senderId)
@@ -858,6 +871,28 @@ async function intakeMessage(deps: IntakeDeps): Promise<void> {
       log.warn('intake', 'forward-fetch-failed-hint-failed', { err: String(err) }),
     );
     return;
+  }
+
+  if (emsg.chatType !== 'p2p' && senderTypeOf(emsg) === 'bot') {
+    const verdict = botRelayGuard.admitBot(emsg.chatId);
+    if (verdict !== 'allow') {
+      log.info('intake', 'skip-bot-relay-cap', {
+        chatId: emsg.chatId,
+        msgId: emsg.messageId,
+        maxReplies: botRelayGuard.maxReplies,
+        verdict,
+      });
+      if (verdict === 'notice') {
+        await channel
+          .send(
+            emsg.chatId,
+            { text: botRelayStopText(botRelayGuard.maxReplies) },
+            { replyTo: emsg.messageId, replyInThread: Boolean(emsg.threadId) },
+          )
+          .catch((err) => log.warn('intake', 'bot-relay-cap-notice-failed', { err: String(err) }));
+      }
+      return;
+    }
   }
 
   const handled = await tryHandleCommand({
