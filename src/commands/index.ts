@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute } from 'node:path';
 import type { LarkChannel, NormalizedMessage } from '@larksuite/channel';
-import { claudeCapability, codexCapability } from '../agent/capability';
+import { capabilityForProfile } from '../agent/capability';
 import { DEFAULT_MODEL, normalizeModelSelection, supportedModels } from '../agent/models';
 import type { AgentAdapter } from '../agent/types';
 import type { ActiveRuns } from '../bot/active-runs';
@@ -554,6 +554,13 @@ async function handleResume(args: string, ctx: CommandContext): Promise<void> {
 
   if (ctx.chatMode !== 'p2p') {
     await reply(ctx, '群聊中不展示历史会话详情。请私聊 bot 使用 `/resume` 查看和选择历史会话。');
+    return;
+  }
+
+  if (ctx.controls.profileConfig.agentKind === 'gemini') {
+    // The Claude listing below reads Claude Code's own history files; agy keeps
+    // its conversations elsewhere, so those ids would not resume in agy.
+    await reply(ctx, 'Gemini 机器人暂不支持列出历史会话。同一个聊天会自动接着上一轮；要换新会话请发 `/new`。');
     return;
   }
 
@@ -1128,9 +1135,7 @@ async function handleDoctor(args: string, ctx: CommandContext): Promise<void> {
   doctorLastByOperator.set(rateKey, now);
 
   const capability =
-    ctx.controls.profileConfig.agentKind === 'codex'
-      ? codexCapability(ctx.controls.profileConfig)
-      : claudeCapability(ctx.controls.profileConfig);
+    capabilityForProfile(ctx.controls.profileConfig);
   const policy = evaluateRunPolicy({
     scope: {
       source: 'im',

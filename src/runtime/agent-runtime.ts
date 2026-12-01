@@ -1,5 +1,6 @@
 import { ClaudeAdapter } from '../agent/claude/adapter';
 import { CodexAdapter } from '../agent/codex/adapter';
+import { GeminiAdapter } from '../agent/gemini/adapter';
 import {
   CODEX_APP_SERVER_SOCKET_ENV,
   CODEX_THREAD_NAME_ENV,
@@ -67,6 +68,9 @@ export function createRuntimeAgent(
     }
     return new CodexAdapter(codexOptions);
   }
+  if (profileConfig.agentKind === 'gemini') {
+    return new GeminiAdapter({ larkChannel });
+  }
   return new ClaudeAdapter({ larkChannel });
 }
 
@@ -76,9 +80,14 @@ export async function checkRuntimeAgentAvailability(agent: AgentAdapter): Promis
   if (ok) return { ok: true };
   const diagnostic = {
     code: 'agent-binary-not-found' as const,
-    agentId: agent.id === 'codex' ? ('codex' as const) : ('claude' as const),
+    agentId:
+      agent.id === 'codex'
+        ? ('codex' as const)
+        : agent.id === 'gemini'
+          ? ('gemini' as const)
+          : ('claude' as const),
     agentName: agent.displayName,
-    command: agent.id === 'codex' ? 'codex' : 'claude',
+    command: agent.id === 'codex' ? 'codex' : agent.id === 'gemini' ? 'agy' : 'claude',
   };
   return { ok: false, diagnostic, error: new AgentPreflightError(diagnostic) };
 }
