@@ -1,5 +1,11 @@
 import { ClaudeAdapter } from '../agent/claude/adapter';
 import { CodexAdapter } from '../agent/codex/adapter';
+import {
+  CODEX_APP_SERVER_SOCKET_ENV,
+  CODEX_THREAD_NAME_ENV,
+  CodexAppServerAdapter,
+  resolveCodexTransport,
+} from '../agent/codex/app-server';
 import { AgentPreflightError, type AgentAvailability } from '../agent/preflight';
 import type { AgentAdapter } from '../agent/types';
 import type { AppPaths } from '../config/app-paths';
@@ -38,7 +44,7 @@ export function createRuntimeAgent(
     if (!codex?.binaryPath) {
       throw new Error('codex profile requires codex.binaryPath');
     }
-    return new CodexAdapter({
+    const codexOptions = {
       binary: codex.binaryPath,
       profileStateDir: appPaths.profileDir,
       ...(codex.codexHome ? { codexHome: codex.codexHome } : {}),
@@ -47,7 +53,19 @@ export function createRuntimeAgent(
       ignoreRules: codex.ignoreRules !== false,
       sandbox: profileConfig.sandbox.defaultMode,
       larkChannel,
-    });
+    };
+    // Opt-in per service via env (not profile config) so the shared config.json
+    // and the session-catalog policy fingerprint stay untouched for other profiles.
+    if (resolveCodexTransport(process.env) === 'app-server') {
+      const socketPath = process.env[CODEX_APP_SERVER_SOCKET_ENV]?.trim();
+      const threadName = process.env[CODEX_THREAD_NAME_ENV]?.trim();
+      return new CodexAppServerAdapter({
+        ...codexOptions,
+        ...(socketPath ? { socketPath } : {}),
+        ...(threadName ? { threadName } : {}),
+      });
+    }
+    return new CodexAdapter(codexOptions);
   }
   return new ClaudeAdapter({ larkChannel });
 }
