@@ -1,4 +1,4 @@
-import { modelLabel, supportedModels } from '../agent/models';
+import { effortLabel, modelLabel, supportedEfforts, supportedModels } from '../agent/models';
 import type { KnownChat } from '../bot/lark-info';
 import type { AgentKind, LarkCliIdentityPreset, ProfileMode } from '../config/profile-schema';
 import type { CotMessagesMode, MessageReplyMode } from '../config/schema';
@@ -10,6 +10,8 @@ export interface ConfigFormOpts {
   mode: ProfileMode;
   /** Current model selection (a value from {@link supportedModels}). */
   model: string;
+  /** Current reasoning-effort selection (a value from {@link supportedEfforts}). */
+  effort: string;
   messageReply: MessageReplyMode;
   showToolCalls: boolean;
   cotMessages: CotMessagesMode;
@@ -167,6 +169,22 @@ export function configFormCard(opts: ConfigFormOpts): object {
               options: supportedModels(opts.agentKind).map((m) => ({
                 text: { tag: 'plain_text', content: m.label },
                 value: m.value,
+              })),
+            },
+            {
+              tag: 'markdown',
+              content:
+                '**推理档**\n' +
+                '_想得越深越慢；「跟随默认」= 不指定_' +
+                (opts.agentKind === 'gemini' ? '\n_Gemini 的推理档在模型名里选_' : ''),
+            },
+            {
+              tag: 'select_static',
+              name: 'effort',
+              initial_option: opts.effort,
+              options: supportedEfforts(opts.agentKind).map((e) => ({
+                text: { tag: 'plain_text', content: e.label },
+                value: e.value,
               })),
             },
             { tag: 'hr' },
@@ -349,6 +367,7 @@ export function configSavedCard(opts: ConfigFormOpts): object {
             '✅ **偏好已保存**\n\n' +
             `**运行模式**:\`${opts.mode === 'team' ? '团队版' : '个人版'}\`\n` +
             `**模型**:\`${modelLabel(opts.agentKind, opts.model)}\`\n` +
+            `**推理档**:\`${effortLabel(opts.agentKind, opts.effort)}\`\n` +
             `**消息回复方式**:${replyLabel}\n` +
             `**工具调用显示**:\`${opts.showToolCalls ? 'show' : 'hide'}\`\n` +
             `**COT 过程消息**:\`${cotLabel}\`\n` +

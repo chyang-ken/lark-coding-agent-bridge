@@ -4,7 +4,14 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute } from 'node:path';
 import type { LarkChannel, NormalizedMessage } from '@larksuite/channel';
 import { capabilityForProfile } from '../agent/capability';
-import { DEFAULT_MODEL, normalizeModelSelection, supportedModels } from '../agent/models';
+import {
+  DEFAULT_EFFORT,
+  DEFAULT_MODEL,
+  normalizeEffortSelection,
+  normalizeModelSelection,
+  supportedEfforts,
+  supportedModels,
+} from '../agent/models';
 import type { AgentAdapter } from '../agent/types';
 import type { ActiveRuns } from '../bot/active-runs';
 import {
@@ -1749,6 +1756,10 @@ async function showConfigForm(ctx: CommandContext): Promise<void> {
       ctx.controls.profileConfig.agentKind,
       ctx.controls.cfg.preferences?.model,
     ),
+    effort: normalizeEffortSelection(
+      ctx.controls.profileConfig.agentKind,
+      ctx.controls.cfg.preferences?.effort,
+    ),
     messageReply: getMessageReplyMode(ctx.controls.cfg),
     showToolCalls: getShowToolCalls(ctx.controls.cfg),
     cotMessages: getCotMessages(ctx.controls.cfg),
@@ -1813,6 +1824,12 @@ async function submitConfig(ctx: CommandContext): Promise<void> {
     ? rawModel
     : normalizeModelSelection(agentKind, ctx.controls.cfg.preferences?.model);
   const model = modelSelection === DEFAULT_MODEL ? undefined : modelSelection;
+  const rawEffort = String(fv.effort ?? '').trim();
+  const effortSelection =
+    rawEffort !== '' && supportedEfforts(agentKind).some((e) => e.value === rawEffort)
+      ? rawEffort
+      : normalizeEffortSelection(agentKind, ctx.controls.cfg.preferences?.effort);
+  const effort = effortSelection === DEFAULT_EFFORT ? undefined : effortSelection;
   const rawCotMessages = String(fv.cot_messages ?? '').trim();
   const cotMessages =
     rawCotMessages === 'brief'
@@ -1892,6 +1909,7 @@ async function submitConfig(ctx: CommandContext): Promise<void> {
     const nextPreferences: AppPreferences = {
       ...(ctx.controls.cfg.preferences ?? {}),
       model,
+      effort,
       messageReply,
       // Mark the messageReply value as living in the new (post-0.1.27)
       // semantic — `text` now means real plain text, not the lightweight
@@ -1962,6 +1980,7 @@ async function submitConfig(ctx: CommandContext): Promise<void> {
         agentKind,
         mode,
         model: modelSelection,
+        effort: effortSelection,
         messageReply,
         showToolCalls,
         cotMessages,

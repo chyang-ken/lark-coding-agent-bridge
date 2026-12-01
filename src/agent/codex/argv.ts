@@ -9,6 +9,8 @@ export interface BuildCodexArgsInput {
   ignoreRules?: boolean;
   /** Forwarded to `codex exec --model`. Omitted uses the Codex default. */
   model?: string;
+  /** Forwarded as `-c model_reasoning_effort="…"`. Omitted uses the Codex default. */
+  effort?: string;
 }
 
 export function buildCodexArgs(input: BuildCodexArgsInput): string[] {
@@ -24,6 +26,9 @@ export function buildCodexArgs(input: BuildCodexArgsInput): string[] {
     '--sandbox',
     input.sandbox,
     ...(input.model ? ['--model', input.model] : []),
+    ...(input.effort && /^[a-z]+$/.test(input.effort)
+      ? ['-c', `model_reasoning_effort="${input.effort}"`]
+      : []),
     '-c',
     'approval_policy="never"',
     '-c',

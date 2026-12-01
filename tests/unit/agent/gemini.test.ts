@@ -117,7 +117,9 @@ describe('gemini profile wiring', () => {
     expect(capabilityForProfile(profile).permissions.maxAccess).toBe('read-only');
   });
 
-  it('offers only the default model', () => {
-    expect(supportedModels('gemini').map((m) => m.value)).toHaveLength(1);
+  it('offers Gemini model ids led by the default', () => {
+    const ids = supportedModels('gemini').map((m) => m.value);
+    expect(ids[0]).toBe('default');
+    expect(ids.every((id) => id === 'default' || id.startsWith('gemini-'))).toBe(true);
   });
 });

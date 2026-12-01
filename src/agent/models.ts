@@ -27,27 +27,89 @@ export interface ModelOption {
  */
 const CLAUDE_MODELS: ModelOption[] = [
   { value: DEFAULT_MODEL, label: '跟随默认（不指定）' },
-  { value: 'claude-opus-4-8', label: 'Opus 4.8（最新）' },
-  { value: 'claude-opus-4-7', label: 'Opus 4.7' },
-  { value: 'claude-sonnet-5', label: 'Sonnet 5（最新）' },
-  { value: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
-  { value: 'claude-haiku-4-5', label: 'Haiku 4.5（最新）' },
+  { value: 'claude-opus-5-5', label: 'Opus 5.5（最新）' },
+  { value: 'claude-fable-5-2', label: 'Fable 5.2（最新）' },
+  { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5（最新）' },
+  { value: 'claude-haiku-5-5', label: 'Haiku 5.5（最新）' },
   { value: 'opusplan', label: 'Opus Plan（规划用 Opus，执行用 Sonnet）' },
 ];
 
-/** Codex CLI models. Forwarded to `codex exec --model`. */
+/**
+ * Codex CLI models (`codex debug models`, codex-cli 0.172.0, 2026-12-01).
+ * Forwarded to `codex exec --model` / app-server `model`.
+ */
 const CODEX_MODELS: ModelOption[] = [
   { value: DEFAULT_MODEL, label: '跟随默认（不指定）' },
-  { value: 'gpt-5-codex', label: 'GPT-5 Codex' },
-  { value: 'gpt-5', label: 'GPT-5' },
-  { value: 'o3', label: 'o3' },
+  { value: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' },
+  { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
+  { value: 'gpt-6.1-terra', label: 'GPT-6.1 Terra' },
+  { value: 'gpt-6.1-sol', label: 'GPT-6.1 Sol' },
 ];
 
 /**
- * Gemini via Antigravity (`agy --model`). Only "follow default" is offered:
- * agy's model ids change between releases (`agy models` lists them).
+ * Gemini via Antigravity (`agy models`, agy 1.5.21, 2026-12-01). agy's model
+ * ids carry the reasoning level in the name, and `--effort` overrides an
+ * explicit `--model` back to the default family (measured), so for Gemini the
+ * level is chosen through the model and the effort picker stays on default.
  */
-const GEMINI_MODELS: ModelOption[] = [{ value: DEFAULT_MODEL, label: '跟随默认（不指定）' }];
+const GEMINI_MODELS: ModelOption[] = [
+  { value: DEFAULT_MODEL, label: '跟随默认（不指定，现为 Gemini 4 Neon High）' },
+  { value: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon（XHigh）' },
+  { value: 'gemini-4-neon-high', label: 'Gemini 4 Neon（High）' },
+  { value: 'gemini-4-neon-medium', label: 'Gemini 4 Neon（Medium）' },
+  { value: 'gemini-4-neon-low', label: 'Gemini 4 Neon（Low）' },
+  { value: 'gemini-4-hydrogen-xhigh', label: 'Gemini 4 Hydrogen（XHigh）' },
+  { value: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen（High）' },
+  { value: 'gemini-4-hydrogen-medium', label: 'Gemini 4 Hydrogen（Medium）' },
+  { value: 'gemini-4-carbon-high', label: 'Gemini 4 Carbon（High）' },
+  { value: 'gemini-4-carbon-medium', label: 'Gemini 4 Carbon（Medium）' },
+];
+
+/** Sentinel effort selection: don't pass an effort flag; the CLI default applies. */
+export const DEFAULT_EFFORT = 'default';
+
+const EFFORT_LABELS: Record<string, string> = {
+  low: '低（low）',
+  medium: '中（medium）',
+  high: '高（high）',
+  xhigh: '很高（xhigh）',
+  max: '最高（max）',
+  ultra: '极限（ultra）',
+};
+
+function effortOptions(levels: string[]): ModelOption[] {
+  return [
+    { value: DEFAULT_EFFORT, label: '跟随默认（不指定）' },
+    ...levels.map((v) => ({ value: v, label: EFFORT_LABELS[v] ?? v })),
+  ];
+}
+
+/**
+ * Reasoning-effort options per agent kind. Claude: `claude --effort`
+ * (low…max). Codex: `model_reasoning_effort` (adds ultra). Gemini: chosen via
+ * the model id, so only the default is offered.
+ */
+export function supportedEfforts(agentKind: AgentKind): ModelOption[] {
+  if (agentKind === 'codex') return effortOptions(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+  if (agentKind === 'gemini') return effortOptions([]);
+  return effortOptions(['low', 'medium', 'high', 'xhigh', 'max']);
+}
+
+export function normalizeEffortSelection(agentKind: AgentKind, value: string | undefined): string {
+  if (!value || value === DEFAULT_EFFORT) return DEFAULT_EFFORT;
+  return supportedEfforts(agentKind).some((e) => e.value === value) ? value : DEFAULT_EFFORT;
+}
+
+/** The effort to hand the agent, or `undefined` to omit the flag. */
+export function resolveEffortArg(agentKind: AgentKind, value: string | undefined): string | undefined {
+  const normalized = normalizeEffortSelection(agentKind, value);
+  return normalized === DEFAULT_EFFORT ? undefined : normalized;
+}
+
+export function effortLabel(agentKind: AgentKind, value: string | undefined): string {
+  const normalized = normalizeEffortSelection(agentKind, value);
+  return supportedEfforts(agentKind).find((e) => e.value === normalized)?.label ?? normalized;
+}
 
 /** The model picker options for a profile's agent kind. */
 export function supportedModels(agentKind: AgentKind): ModelOption[] {

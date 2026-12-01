@@ -290,6 +290,7 @@ export class CodexAppServerAdapter implements AgentAdapter {
         approvalPolicy: 'never',
         sandboxPolicy: sandboxPolicyFor(sandbox),
         ...(opts.model ? { model: opts.model } : {}),
+        ...(opts.effort ? { effort: opts.effort } : {}),
       },
       this.requestTimeoutMs,
     );

@@ -5,6 +5,7 @@ const base: ConfigFormOpts = {
   agentKind: 'claude',
   mode: 'personal',
   model: 'default',
+  effort: 'default',
   messageReply: 'markdown',
   showToolCalls: false,
   cotMessages: 'off',

@@ -87,6 +87,9 @@ export class GeminiAdapter implements AgentAdapter {
     ];
     if (opts.sessionId) args.push('--conversation', opts.sessionId);
     if (opts.model) args.push('--model', opts.model);
+    // agy's --effort re-selects the default family even when --model is given
+    // (measured on 1.5.21), so it is only passed when no model is pinned.
+    else if (opts.effort) args.push('--effort', opts.effort);
 
     const prompt = opts.sessionId
       ? opts.prompt

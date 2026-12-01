@@ -95,13 +95,15 @@ describe('profile-aware account and config commands', () => {
     const h = await createHarness();
 
     await h.command('/config submit', {
-      model: 'claude-opus-4-8',
+      model: 'claude-opus-5-5',
+      effort: 'xhigh',
       message_reply: 'text',
     });
     const withModel = await waitForRoot(h.rootDir, (candidate) =>
-      candidate.profiles.claude?.preferences.model === 'claude-opus-4-8',
+      candidate.profiles.claude?.preferences.model === 'claude-opus-5-5',
     );
-    expect(withModel.profiles.claude?.preferences.model).toBe('claude-opus-4-8');
+    expect(withModel.profiles.claude?.preferences.model).toBe('claude-opus-5-5');
+    expect(withModel.profiles.claude?.preferences.effort).toBe('xhigh');
 
     await h.command('/config submit', {
       model: 'default',
@@ -111,6 +113,8 @@ describe('profile-aware account and config commands', () => {
       candidate.profiles.claude?.preferences.model === undefined,
     );
     expect(cleared.profiles.claude?.preferences.model).toBeUndefined();
+    // Omitting effort from the payload keeps the stored value.
+    expect(cleared.profiles.claude?.preferences.effort).toBe('xhigh');
   });
 
   it('keeps the current message reply mode when the config submit payload omits it', async () => {
