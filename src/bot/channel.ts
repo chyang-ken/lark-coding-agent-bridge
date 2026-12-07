@@ -1174,7 +1174,20 @@ async function runAgentBatch(deps: RunBatchDeps): Promise<void> {
   const { execution, cwdRealpath: cwd } = flow;
   activePolicyFingerprints.set(scope, flow.policy.policyFingerprint);
   const handle = execution.handle;
-  const eventStream = execution.subscribe();
+  const events = execution.subscribe();
+  const eventStream = (async function* () {
+    for await (const event of events) {
+      if (event.type === 'notice') {
+        try {
+          await channel.send(chatId, { markdown: event.content }, sendOpts);
+        } catch (err) {
+          log.warn('outbound', 'agent-notice-failed', { scope, err: String(err) });
+        }
+      } else {
+        yield event;
+      }
+    }
+  })();
   if (flow.resumeFrom) {
     log.info('session', 'resume', { sessionId: flow.resumeFrom, cwd });
   } else {

@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
@@ -49,6 +50,7 @@ export function defaultAppServerSocket(): string {
 }
 
 export interface CodexAppServerAdapterOptions extends CodexAdapterOptions {
+  desktopFallbackModule?: string;
   socketPath?: string;
   connectTimeoutMs?: number;
   requestTimeoutMs?: number;
@@ -62,6 +64,7 @@ export class CodexAppServerAdapter implements AgentAdapter {
   readonly id = 'codex';
   readonly displayName = 'Codex CLI';
 
+  private readonly desktopFallbackModule?: string;
   private readonly exec: CodexAdapter;
   private readonly socketPath: string;
   private readonly connectTimeoutMs: number;
@@ -74,6 +77,7 @@ export class CodexAppServerAdapter implements AgentAdapter {
   private botIdentity: AgentBotIdentity | undefined;
 
   constructor(opts: CodexAppServerAdapterOptions) {
+    this.desktopFallbackModule = opts.desktopFallbackModule;
     this.exec = new CodexAdapter(opts);
     this.socketPath = opts.socketPath ?? defaultAppServerSocket();
     this.connectTimeoutMs = opts.connectTimeoutMs ?? 3000;
@@ -147,6 +151,7 @@ export class CodexAppServerAdapter implements AgentAdapter {
       events: queue,
       async stop() {
         state.stopRequested = true;
+        state.desktopAbort?.abort();
         state.wake?.();
         if (state.execRun) {
           await state.execRun.stop();
@@ -243,12 +248,34 @@ export class CodexAppServerAdapter implements AgentAdapter {
         log.info('agent', 'app-server-fork-exec-thread', { from: forkedFrom, to: threadId });
         await this.nameThread(conn, threadId);
       } else {
-        const res = await conn.request(
-          'thread/resume',
-          { threadId: opts.threadId, excludeTurns: true, ...threadParams },
-          this.requestTimeoutMs,
-        );
-        threadId = stringAt(res, 'thread', 'id') ?? opts.threadId;
+        try {
+          const res = await conn.request(
+            'thread/resume',
+            { threadId: opts.threadId, excludeTurns: true, ...threadParams },
+            this.requestTimeoutMs,
+          );
+          threadId = stringAt(res, 'thread', 'id') ?? opts.threadId;
+        } catch (err) {
+          const rpc = err instanceof RpcError ? err.detail : undefined;
+          if (!this.desktopFallbackModule || rpc?.code !== -32600 ||
+              rpc.message !== `thread ${opts.threadId} already has an active writer`) throw err;
+          if (state.stopRequested) {
+            emit(translator.finish('interrupted'));
+            return;
+          }
+          state.threadId = opts.threadId;
+          const controller = new AbortController();
+          state.desktopAbort = controller;
+          queue.push({ type: 'notice', content: '这条会话正由 Codex 桌面端接管，飞书桥正在尝试通过桌面端继续。你有空时重启一下 Codex 桌面端即可。' });
+          log.info('agent', 'app-server-desktop-fallback', { threadId: opts.threadId });
+          const desktop = await import(pathToFileURL(this.desktopFallbackModule).href);
+          const answer = await desktop.runDesktopTurn({ ...opts, sandbox }, controller.signal);
+          if (typeof answer !== 'string' || !answer.trim()) throw new Error('桌面端未返回本次请求的回复。');
+          if (!state.stopRequested) queue.push({ type: 'final_text', content: answer });
+          queue.push({ type: 'done', threadId: opts.threadId, terminationReason: state.stopRequested ? 'interrupted' : 'normal' });
+          state.terminal = true;
+          return;
+        }
       }
     } else {
       const res = await conn.request('thread/start', threadParams, this.requestTimeoutMs);
@@ -447,6 +474,7 @@ export class CodexAppServerAdapter implements AgentAdapter {
 }
 
 interface RunState {
+  desktopAbort?: AbortController;
   stopRequested: boolean;
   turnDone: boolean;
   terminal?: boolean;
@@ -491,6 +519,14 @@ class NotificationStream implements AsyncIterable<RpcNotification> {
 }
 
 /** Minimal JSON-RPC client over the daemon's WebSocket-on-unix-socket endpoint. */
+class RpcError extends Error {
+  readonly detail: Record<string, unknown> | undefined;
+  constructor(value: unknown) {
+    super(JSON.stringify(value));
+    this.detail = recordValue(value) ?? undefined;
+  }
+}
+
 class AppServerConnection {
   private seq = 0;
   private readonly pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
@@ -581,7 +617,7 @@ class AppServerConnection {
       if (!waiter) return;
       this.pending.delete(id);
       if (msg.error !== undefined) {
-        waiter.reject(new Error(`${JSON.stringify(msg.error)}`));
+        waiter.reject(new RpcError(msg.error));
       } else {
         waiter.resolve(msg.result);
       }

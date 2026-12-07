@@ -62,6 +62,7 @@ export function createRuntimeAgent(
       const threadName = process.env[CODEX_THREAD_NAME_ENV]?.trim();
       return new CodexAppServerAdapter({
         ...codexOptions,
+        desktopFallbackModule: process.env.LARK_CHANNEL_CODEX_DESKTOP_FALLBACK,
         ...(socketPath ? { socketPath } : {}),
         ...(threadName ? { threadName } : {}),
       });

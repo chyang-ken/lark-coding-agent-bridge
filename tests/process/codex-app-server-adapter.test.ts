@@ -135,6 +135,35 @@ describe('resolveCodexTransport', () => {
 });
 
 describe('CodexAppServerAdapter', () => {
+  it.each([
+    ['exact conflict', -32600, `thread ${T} already has an active writer`, true],
+    ['another thread', -32600, 'thread other already has an active writer', false],
+    ['another error', -32001, `thread ${T} already has an active writer`, false],
+  ] as const)('routes only the matching resume failure: %s', async (_case, code, message, fallback) => {
+    const daemon = await startDaemon((msg, send) => {
+      if (msg.method === 'thread/read') return send({ id: msg.id, result: { thread: { id: T, source: 'vscode' } } });
+      send({ id: msg.id, error: { code, message } });
+    });
+    const cwd = await tempDir();
+    const mod = join(cwd, 'desktop.mjs');
+    await writeFile(mod, 'export async function runDesktopTurn(opts) { return opts.threadId + " " + opts.prompt; }');
+    const adapter = new CodexAppServerAdapter({
+      binary: '/nonexistent/codex', profileStateDir: cwd, sandbox: 'read-only',
+      desktopFallbackModule: mod, socketPath: daemon.socketPath,
+    });
+    const events = await collect(adapter.run({ cwd, runId: 'fallback', threadId: T, prompt: 'hello' }).events);
+    expect(daemon.requests.filter(req => req.method === 'turn/start')).toHaveLength(0);
+    if (fallback) {
+      expect(events).toEqual([
+        { type: 'notice', content: expect.stringContaining('有空时重启一下 Codex 桌面端') },
+        { type: 'final_text', content: T + ' hello' },
+        { type: 'done', threadId: T, terminationReason: 'normal' },
+      ]);
+    } else {
+      expect(events).toEqual([{ type: 'error', message: expect.stringContaining(message), terminationReason: 'failed' }]);
+    }
+  });
+
   it('starts a thread, runs one turn and translates it like exec output', async () => {
     const daemon = await startDaemon(happyHandler());
     const cwd = await tempDir();
