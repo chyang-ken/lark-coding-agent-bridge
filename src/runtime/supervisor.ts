@@ -225,6 +225,12 @@ class ManagedProfile {
         );
       }
       const nextControls = this.makeControls(nextRuntime.appPaths, next, nextRuntime.profileConfig);
+      if (!appChanged) {
+        // Same app, same owner: keep the known owner in case the refresh right
+        // after reconnecting fails, otherwise the owner is denied until the next one.
+        nextControls.botOwnerId = this.controls.botOwnerId;
+        nextControls.ownerRefreshState = this.controls.ownerRefreshState;
+      }
       const nextBridge = await this.startChannelFn({
         cfg: next,
         agent: nextAgent,

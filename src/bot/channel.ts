@@ -54,6 +54,7 @@ import type { VcRequestClient } from '../meeting/api';
 import { attachMeetingAgent, summarizeEndedMeeting } from '../meeting/orchestrator';
 import type { ScopeContext } from '../policy/run-policy';
 import { createOwnerRefreshController } from '../policy/owner';
+import { discardFailedChannel } from './discard-channel';
 import { RunExecutor } from '../runtime/run-executor';
 import type { SessionCatalog } from '../session/catalog';
 import type { SessionStore } from '../session/store';
@@ -470,7 +471,12 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
     controls.meeting = meetingManager;
   }
 
-  await channel.connect();
+  try {
+    await channel.connect();
+  } catch (err) {
+    discardFailedChannel(channel);
+    throw err;
+  }
   const ownerRefresh = createOwnerRefreshController({
     controls,
     source: channel,

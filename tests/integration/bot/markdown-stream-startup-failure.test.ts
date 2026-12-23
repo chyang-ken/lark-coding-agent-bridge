@@ -81,6 +81,33 @@ afterEach(async () => {
   await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
 });
 
+describe('failed connect', () => {
+  it('closes the orphaned WebSocket client so it cannot come back and steal events', async () => {
+    const h = await createHarness();
+    const close = vi.fn();
+    Object.assign(h.channel, {
+      rawWsClient: { close },
+      connect: async () => {
+        throw new Error('WebSocket handshake did not complete within 15000ms');
+      },
+    });
+    vi.useFakeTimers();
+    try {
+      await expect(startTestBridge(h)).rejects.toThrow('handshake did not complete');
+      expect(close).toHaveBeenCalledWith({ force: true });
+      // An attempt already in flight survives one close, so it is swept again.
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(close.mock.calls.length).toBeGreaterThan(1);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      const settled = close.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(close.mock.calls.length).toBe(settled);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('markdown stream startup failures', () => {
   it('does not leave the IM queue blocked when the agent exits before stream producer starts', async () => {
     const h = await createHarness();

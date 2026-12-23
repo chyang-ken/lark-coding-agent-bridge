@@ -96,4 +96,27 @@ describe('Supervisor', () => {
     await sup.startProfile('claude');
     expect(started.filter((p) => p === 'claude')).toHaveLength(1);
   });
+
+  it('keeps the known owner across a reconnect of the same app', async () => {
+    const seen: Array<{ owner?: string; state: string }> = [];
+    sup = new Supervisor({
+      configPath: join(root, 'config.json'),
+      rootDir: root,
+      runPreflight: false,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      startChannelFn: (async (deps: any) => {
+        seen.push({ owner: deps.controls.botOwnerId, state: deps.controls.ownerRefreshState });
+        deps.controls.botOwnerId = 'ou_owner';
+        deps.controls.ownerRefreshState = 'ok';
+        return stubStartChannel(deps);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      }) as any,
+    });
+    await sup.startProfile('claude');
+    await sup.controlsFor('claude')!.restart();
+    expect(seen).toEqual([
+      { owner: undefined, state: 'unknown' },
+      { owner: 'ou_owner', state: 'ok' },
+    ]);
+  });
 });
