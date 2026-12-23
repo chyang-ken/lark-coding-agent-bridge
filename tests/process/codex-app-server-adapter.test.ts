@@ -276,6 +276,24 @@ describe('CodexAppServerAdapter', () => {
     expect((turn?.params?.input as { text: string }[])[0]?.text).toBe('next');
   });
 
+  it('opens a new thread per run and archives it when asked to', async () => {
+    const happy = happyHandler();
+    const daemon = await startDaemon((msg, send, socket) =>
+      msg.method === 'thread/archive' ? send({ id: msg.id, result: {} }) : happy(msg, send, socket),
+    );
+    const cwd = await tempDir();
+    const events = await collect(
+      new CodexAppServerAdapter({
+        binary: 'x', profileStateDir: cwd, socketPath: daemon.socketPath, sandbox: 'read-only', freshThread: true,
+      }).run({ runId: 'fresh', prompt: 'hello', cwd, threadId: 'earlier-thread' }).events,
+    );
+    expect(events.at(-1)).toMatchObject({ type: 'done', threadId: T, terminationReason: 'normal' });
+    const methods = daemon.requests.map((m) => m.method);
+    expect(methods).toContain('thread/start');
+    expect(methods).not.toContain('thread/resume');
+    expect(daemon.requests.find((m) => m.method === 'thread/archive')?.params).toEqual({ threadId: T });
+  });
+
   it('reports a failed turn as an error', async () => {
     const daemon = await startDaemon((msg, send) => {
       if (msg.method === 'thread/start') return send({ id: msg.id, result: { thread: { id: T } } });

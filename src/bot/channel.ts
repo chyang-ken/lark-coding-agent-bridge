@@ -55,6 +55,7 @@ import { attachMeetingAgent, summarizeEndedMeeting } from '../meeting/orchestrat
 import type { ScopeContext } from '../policy/run-policy';
 import { createOwnerRefreshController } from '../policy/owner';
 import { discardFailedChannel } from './discard-channel';
+import { sessionPerMessage } from '../agent/codex/app-server';
 import { RunExecutor } from '../runtime/run-executor';
 import type { SessionCatalog } from '../session/catalog';
 import type { SessionStore } from '../session/store';
@@ -329,7 +330,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         log.info('flush', 'end');
       }
     });
-  });
+  }, sessionPerMessage() ? 1 : undefined);
 
   // One relay budget per bridge process (= per bot); see bot-relay-guard.ts.
   const botRelayGuard = new BotRelayGuard();

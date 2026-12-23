@@ -6,6 +6,7 @@ import {
   CODEX_THREAD_NAME_ENV,
   CodexAppServerAdapter,
   resolveCodexTransport,
+  sessionPerMessage,
 } from '../agent/codex/app-server';
 import { AgentPreflightError, type AgentAvailability } from '../agent/preflight';
 import type { AgentAdapter } from '../agent/types';
@@ -65,6 +66,7 @@ export function createRuntimeAgent(
         desktopFallbackModule: process.env.LARK_CHANNEL_CODEX_DESKTOP_FALLBACK,
         ...(socketPath ? { socketPath } : {}),
         ...(threadName ? { threadName } : {}),
+        freshThread: sessionPerMessage(),
       });
     }
     return new CodexAdapter(codexOptions);

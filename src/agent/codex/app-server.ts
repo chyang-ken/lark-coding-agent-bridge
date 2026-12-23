@@ -39,6 +39,17 @@ export const CODEX_APP_SERVER_SOCKET_ENV = 'LARK_CHANNEL_CODEX_APP_SERVER_SOCKET
 /** Optional sidebar title for threads the Bridge opens (a date is appended). */
 export const CODEX_THREAD_NAME_ENV = 'LARK_CHANNEL_CODEX_THREAD_NAME';
 
+/**
+ * `1`: every Feishu message gets its own new thread with no earlier context,
+ * messages are never batched, and the thread is archived once it is done so the
+ * desktop sidebar stays clean.
+ */
+export const SESSION_PER_MESSAGE_ENV = 'LARK_CHANNEL_SESSION_PER_MESSAGE';
+
+export function sessionPerMessage(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env[SESSION_PER_MESSAGE_ENV]?.trim() === '1';
+}
+
 export type CodexTransport = 'exec' | 'app-server';
 
 export function resolveCodexTransport(env: NodeJS.ProcessEnv = process.env): CodexTransport {
@@ -58,6 +69,8 @@ export interface CodexAppServerAdapterOptions extends CodexAdapterOptions {
   idlePollMs?: number;
   /** Sidebar title for threads the Bridge opens or forks; a date is appended. */
   threadName?: string;
+  /** Ignore any earlier thread: one new thread per run, archived afterwards. */
+  freshThread?: boolean;
 }
 
 export class CodexAppServerAdapter implements AgentAdapter {
@@ -74,6 +87,7 @@ export class CodexAppServerAdapter implements AgentAdapter {
   private readonly defaultStopGraceMs: number;
   private readonly ineligibleReason: string | undefined;
   private readonly threadName: string | undefined;
+  private readonly freshThread: boolean;
   private botIdentity: AgentBotIdentity | undefined;
 
   constructor(opts: CodexAppServerAdapterOptions) {
@@ -86,6 +100,7 @@ export class CodexAppServerAdapter implements AgentAdapter {
     this.sandbox = opts.sandbox ?? 'danger-full-access';
     this.defaultStopGraceMs = opts.stopGraceMs ?? 5000;
     this.threadName = opts.threadName?.trim() || undefined;
+    this.freshThread = opts.freshThread === true;
     // The shared daemon always uses the user's own Codex home and config.
     if (opts.codexHome) this.ineligibleReason = 'profile sets codexHome';
     else if (opts.inheritCodexHome === false) this.ineligibleReason = 'profile isolates CODEX_HOME';
@@ -110,7 +125,8 @@ export class CodexAppServerAdapter implements AgentAdapter {
     return this.exec.prepareRun();
   }
 
-  run(opts: AgentRunOptions): AgentRun {
+  run(input: AgentRunOptions): AgentRun {
+    const opts = this.freshThread ? { ...input, threadId: undefined } : input;
     if (!opts.cwd) {
       throw new Error('cwd is required for CodexAppServerAdapter.run');
     }
@@ -425,6 +441,11 @@ export class CodexAppServerAdapter implements AgentAdapter {
       }
     }
     await conn.request('thread/unsubscribe', { threadId }, 3000).catch(() => undefined);
+    if (this.freshThread) {
+      await conn
+        .request('thread/archive', { threadId }, 3000)
+        .catch((err: unknown) => log.warn('agent', 'app-server-archive-failed', { threadId, message: errorText(err) }));
+    }
   }
 
   private async runExec(opts: AgentRunOptions, queue: AsyncQueue<AgentEvent>, state: RunState): Promise<void> {

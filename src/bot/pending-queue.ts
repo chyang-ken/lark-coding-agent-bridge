@@ -25,10 +25,13 @@ export class PendingQueue {
   private readonly blocked = new Set<string>();
   private readonly delayMs: number;
   private readonly onFlush: FlushHandler;
+  private readonly maxBatch: number;
 
-  constructor(delayMs: number, onFlush: FlushHandler) {
+  /** `maxBatch` caps one flush; the rest stay queued, in order, for the next. */
+  constructor(delayMs: number, onFlush: FlushHandler, maxBatch = Infinity) {
     this.delayMs = delayMs;
     this.onFlush = onFlush;
+    this.maxBatch = maxBatch;
   }
 
   push(scope: string, msg: NormalizedMessage): number {
@@ -92,11 +95,21 @@ export class PendingQueue {
   private flush(scope: string): void {
     const entry = this.map.get(scope);
     if (!entry) return;
+    const batch = entry.messages.slice(0, this.maxBatch);
+    const rest = entry.messages.slice(batch.length);
     this.map.delete(scope);
     try {
-      this.onFlush(scope, entry.messages);
+      this.onFlush(scope, batch);
     } catch (err) {
-      log.fail('queue', err, { scope, batchSize: entry.messages.length });
+      log.fail('queue', err, { scope, batchSize: batch.length });
+    }
+    if (rest.length > 0) {
+      const later = this.map.get(scope);
+      if (later?.timer) clearTimeout(later.timer);
+      this.map.set(scope, {
+        messages: [...rest, ...(later?.messages ?? [])],
+        timer: this.blocked.has(scope) ? undefined : this.armTimer(scope),
+      });
     }
   }
 }
