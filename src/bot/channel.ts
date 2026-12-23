@@ -55,6 +55,7 @@ import { attachMeetingAgent, summarizeEndedMeeting } from '../meeting/orchestrat
 import type { ScopeContext } from '../policy/run-policy';
 import { createOwnerRefreshController } from '../policy/owner';
 import { discardFailedChannel } from './discard-channel';
+import { directHandlerCommand, runDirectHandler } from './direct-handler';
 import { sessionPerMessage } from '../agent/codex/app-server';
 import { RunExecutor } from '../runtime/run-executor';
 import type { SessionCatalog } from '../session/catalog';
@@ -936,6 +937,31 @@ async function intakeMessage(deps: IntakeDeps): Promise<void> {
       rawContentType: emsg.rawContentType,
     });
     return;
+  }
+
+  const direct = directHandlerCommand();
+  if (direct) {
+    let reply: string | undefined;
+    try {
+      const res = await runDirectHandler(direct, { text: emsg.content, resources: emsg.resources.length });
+      if (!res.handled) {
+        log.info('intake', 'direct-pass', { scope });
+      } else {
+        log.info('intake', 'direct-handled', { scope });
+        reply = res.reply;
+      }
+      if (res.handled && !reply) return;
+    } catch (err) {
+      // The side effect may already have happened, so never retry via the agent.
+      log.fail('intake', err, { step: 'direct-handler' });
+      reply = '这条没处理完，先看一眼电脑上有没有，没有就再发一次。';
+    }
+    if (reply) {
+      await channel
+        .send(emsg.chatId, { text: reply }, { replyTo: emsg.messageId, replyInThread: Boolean(emsg.threadId) })
+        .catch((err) => log.warn('intake', 'direct-reply-failed', { err: String(err) }));
+      return;
+    }
   }
 
   const size = pending.push(scope, emsg);
