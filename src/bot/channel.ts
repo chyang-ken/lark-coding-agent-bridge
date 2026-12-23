@@ -55,6 +55,7 @@ import { attachMeetingAgent, summarizeEndedMeeting } from '../meeting/orchestrat
 import type { ScopeContext } from '../policy/run-policy';
 import { createOwnerRefreshController } from '../policy/owner';
 import { discardFailedChannel } from './discard-channel';
+import { catchUpChats, catchUpMissed } from './catch-up';
 import { directHandlerCommand, runDirectHandler } from './direct-handler';
 import { sessionPerMessage } from '../agent/codex/app-server';
 import { RunExecutor } from '../runtime/run-executor';
@@ -259,9 +260,10 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
     },
     // SDK 1.65.0-alpha.3+ knobs.
     wsConfig: {
-      // 3s liveness watchdog: if no inbound message arrives within 3s after
-      // the last ping, SDK presumes connection dead and forces a reconnect.
-      pingTimeout: 3,
+      // Liveness watchdog: with nothing inbound this many seconds after a ping,
+      // the SDK presumes the connection dead and reconnects. 3s also fired while
+      // the machine was merely saturated (CPU idle near 0%).
+      pingTimeout: 10,
     },
     // 8s handshake timeout (replaces hardcoded 15s). Fast-fail + fast-retry
     // beats slow-fail in unstable networks.
@@ -338,6 +340,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
 
   // Counter for stdout reconnect escalation; reset on `reconnected`.
   let consecutiveReconnects = 0;
+  const listeningSince = Date.now();
 
   channel.on({
     message: async (msg) => {
@@ -416,6 +419,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         log.info('ws', 'reconnected');
       }
       consecutiveReconnects = 0;
+      void catchUpMissed(channel, catchUpChats(), listeningSince);
     },
     // Classify common WS errors into the `network` phase so /doctor and grep
     // can find them without scanning generic `ws.fail` entries.
